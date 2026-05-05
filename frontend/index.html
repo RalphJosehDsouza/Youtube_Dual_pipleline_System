@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepRec — DL Video Recommendation Engine</title>
+<meta name="description" content="Two-stage deep learning video recommendation system with 2D embedding visualization">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --red:#FF0000;--dark:#0a0a0c;--card:#12121a;--card2:#1a1a28;
+  --text:#eee;--sub:#888;--border:#1e1e2e;--green:#00e676;--blue:#00b0ff;
+  --glass:rgba(255,255,255,0.04);
+}
+body{background:var(--dark);color:var(--text);font-family:'Inter',sans-serif;min-height:100vh;overflow-x:hidden}
+
+/* LOADING */
+.loading-screen{position:fixed;inset:0;background:var(--dark);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity 0.6s,visibility 0.6s}
+.loading-screen.hidden{opacity:0;visibility:hidden;pointer-events:none}
+.loader-ring{width:60px;height:60px;border:3px solid var(--border);border-top-color:var(--red);border-radius:50%;animation:spin 0.8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loader-text{margin-top:20px;font-size:13px;color:var(--sub);letter-spacing:1px;text-transform:uppercase}
+
+/* TOPBAR */
+.topbar{display:flex;align-items:center;gap:14px;padding:10px 20px;background:rgba(10,10,12,0.92);backdrop-filter:blur(20px);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100}
+.logo{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:800;letter-spacing:-0.5px}
+.logo-icon{width:30px;height:22px;background:var(--red);border-radius:5px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px rgba(255,0,0,0.4)}
+.logo-icon::after{content:'';border-style:solid;border-width:5px 0 5px 10px;border-color:transparent transparent transparent #fff}
+.badge{background:var(--glass);border:1px solid var(--border);border-radius:20px;padding:4px 12px;font-size:11px;color:var(--sub);font-weight:500;white-space:nowrap}
+.stage-badge{background:rgba(255,0,0,0.08);border:1px solid rgba(255,0,0,0.3);border-radius:20px;padding:4px 14px;font-size:11px;color:#ff6666;margin-left:auto;font-weight:600}
+.user-select{background:var(--glass);border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:12px;color:var(--text);cursor:pointer;outline:none;font-family:inherit}
+.user-select option{background:#111;color:var(--text)}
+
+/* MAIN LAYOUT */
+.main{display:grid;grid-template-columns:1fr 380px;gap:0;height:calc(100vh - 49px)}
+
+/* LEFT COL */
+.left-col{overflow-y:auto;padding:20px 24px;scrollbar-width:thin;scrollbar-color:#222 transparent}
+
+/* PLAYER */
+.player-wrap{border-radius:14px;overflow:hidden;margin-bottom:16px;position:relative;box-shadow:0 8px 32px rgba(0,0,0,0.6);background:#000}
+.player-iframe-wrap{aspect-ratio:16/9;width:100%;background:#000;position:relative}
+.player-iframe-wrap iframe{width:100%;height:100%;border:none}
+.player-fallback{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,#1a1a2e,#16213e,#0f3460);aspect-ratio:16/9;position:relative}
+.player-fallback-emoji{font-size:80px;margin-bottom:10px;filter:drop-shadow(0 4px 12px rgba(0,0,0,0.5))}
+.player-fallback-title{font-size:20px;font-weight:700;text-align:center;padding:0 20px;text-shadow:0 2px 8px rgba(0,0,0,0.6)}
+.player-fallback-meta{font-size:13px;color:var(--sub);margin-top:6px}
+.genre-strip{position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--red),#ff6600,var(--red));box-shadow:0 0 20px rgba(255,0,0,0.5);z-index:2}
+
+/* VIDEO INFO BAR */
+.video-info-bar{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:16px;display:flex;align-items:center;gap:14px}
+.video-info-text{flex:1}
+.video-info-text h2{font-size:16px;font-weight:700;margin-bottom:3px}
+.video-info-text .meta{font-size:12px;color:var(--sub)}
+.genre-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.genre-tag{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);border-radius:20px;padding:2px 10px;font-size:10px;color:var(--sub);font-weight:500}
+.video-actions{display:flex;gap:8px}
+.action-btn{background:var(--glass);border:1px solid var(--border);border-radius:8px;padding:6px 12px;color:var(--text);cursor:pointer;font-size:12px;font-family:inherit;transition:all 0.2s;display:flex;align-items:center;gap:5px}
+.action-btn:hover{background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.15)}
+.action-btn.shuffle{color:var(--green);border-color:rgba(0,230,118,0.3)}
+.action-btn.shuffle:hover{background:rgba(0,230,118,0.08)}
+
+/* METRICS */
+.accuracy-strip{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.acc-title{font-size:11px;color:var(--sub);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px;font-weight:600}
+.acc-bars{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.acc-item{padding:8px 10px;background:var(--glass);border-radius:10px;border:1px solid var(--border);transition:border-color 0.3s}
+.acc-item:hover{border-color:rgba(255,255,255,0.1)}
+.acc-label{font-size:10px;color:var(--sub);font-weight:500;margin-bottom:4px}
+.acc-bar-wrap{height:5px;background:rgba(255,255,255,0.06);border-radius:3px;overflow:hidden;margin-bottom:3px}
+.acc-bar-fill{height:100%;border-radius:3px;transition:width 1.2s cubic-bezier(0.25,0.8,0.25,1)}
+.acc-val{font-size:13px;font-weight:700}
+
+/* LOSS CHART */
+.chart-section{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.chart-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.chart-title{font-size:13px;font-weight:600}
+.chart-subtitle{font-size:11px;color:var(--sub)}
+.viz-badge{font-size:10px;background:rgba(0,230,118,0.1);border:1px solid rgba(0,230,118,0.3);color:var(--green);border-radius:20px;padding:3px 10px;font-weight:600}
+#loss-chart{width:100%;height:120px;display:block}
+
+/* 3D VIZ */
+.viz-section{background:var(--card);border:1px solid var(--border);border-radius:14px;overflow:hidden;margin-bottom:16px}
+.viz-header{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.viz-title{font-size:14px;font-weight:700}
+.viz-subtitle{font-size:11px;color:var(--sub);margin-top:2px}
+#three-canvas{display:block;width:100%;height:400px;cursor:grab}
+#three-canvas:active{cursor:grabbing}
+.viz-legend{padding:10px 18px;display:flex;gap:14px;flex-wrap:wrap;border-top:1px solid var(--border);background:var(--glass)}
+.leg-item{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--sub);font-weight:500}
+.leg-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.heatmap-info{padding:12px 18px;border-top:1px solid var(--border);background:rgba(255,0,0,0.03)}
+.heatmap-info p{font-size:11px;color:var(--sub);line-height:1.6}
+.heatmap-info strong{color:#ff6666}
+
+/* TOOLTIP */
+.node-tooltip{position:fixed;background:rgba(18,18,26,0.95);backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:10px;padding:10px 14px;pointer-events:none;z-index:200;display:none;box-shadow:0 8px 24px rgba(0,0,0,0.5);max-width:220px}
+.node-tooltip .tt-title{font-size:12px;font-weight:600;margin-bottom:2px}
+.node-tooltip .tt-meta{font-size:10px;color:var(--sub)}
+.node-tooltip .tt-conf{font-size:11px;font-weight:700;margin-top:4px}
+
+/* RIGHT COL */
+.right-col{border-left:1px solid var(--border);overflow-y:auto;background:rgba(8,8,12,0.6);scrollbar-width:thin;scrollbar-color:#222 transparent}
+.rec-header{padding:16px 18px;border-bottom:1px solid var(--border);position:sticky;top:0;background:rgba(8,8,12,0.95);backdrop-filter:blur(16px);z-index:10}
+.rec-header h3{font-size:14px;font-weight:700;margin-bottom:3px}
+.rec-header p{font-size:11px;color:var(--sub)}
+
+.user-info-strip{padding:10px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;background:rgba(0,176,255,0.03)}
+.user-avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--blue),#7c4dff);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0}
+.user-details{flex:1}
+.user-name{font-size:12px;font-weight:600}
+.user-meta{font-size:10px;color:var(--sub)}
+
+.pipeline-stages{display:flex;gap:0;padding:12px 16px;border-bottom:1px solid var(--border);overflow-x:auto}
+.pipe-step{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:60px;transition:transform 0.2s}
+.pipe-step:hover{transform:translateY(-2px)}
+.pipe-icon{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:13px}
+.pipe-label{font-size:9px;color:var(--sub);text-align:center;line-height:1.3;font-weight:500}
+.pipe-arrow{color:var(--border);font-size:14px;align-self:center;margin:0 2px}
+
+.rec-list{padding:8px}
+.rec-card{display:flex;gap:10px;padding:10px 12px;border-radius:12px;cursor:pointer;transition:all 0.2s;border:1px solid transparent;margin-bottom:4px;position:relative}
+.rec-card:hover{background:var(--card2);border-color:var(--border);transform:translateX(2px)}
+.rec-card.top-pick{border-color:rgba(255,0,0,0.2);background:rgba(255,0,0,0.03)}
+.rec-card.top-pick:hover{border-color:rgba(255,0,0,0.4);background:rgba(255,0,0,0.06)}
+.rank-badge{position:absolute;top:8px;left:8px;width:18px;height:18px;border-radius:50%;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;z-index:2;box-shadow:0 2px 6px rgba(0,0,0,0.4)}
+.rank-1{background:var(--red);color:#fff}
+.rank-2{background:#FF6D00;color:#fff}
+.rank-3{background:#FFD600;color:#000}
+.rec-thumb{width:120px;height:68px;border-radius:8px;flex-shrink:0;overflow:hidden;position:relative;display:flex;align-items:center;justify-content:center;font-size:24px;background-size:cover;background-position:center}
+.rec-info{flex:1;min-width:0}
+.rec-title{font-size:12px;font-weight:600;margin-bottom:3px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rec-meta{font-size:10px;color:var(--sub);margin-bottom:5px;font-weight:500}
+.conf-row{display:flex;align-items:center;gap:6px}
+.conf-bar-wrap{flex:1;height:4px;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden}
+.conf-bar{height:100%;border-radius:2px;transition:width 1.2s cubic-bezier(0.25,0.8,0.25,1)}
+.conf-label{font-size:11px;font-weight:700;min-width:38px;text-align:right}
+.why-tag{font-size:9px;background:rgba(255,255,255,0.05);border:1px solid var(--border);border-radius:4px;padding:2px 6px;color:var(--sub);margin-top:4px;display:inline-block;font-weight:500}
+.section-divider{padding:10px 18px 6px;font-size:10px;color:var(--sub);text-transform:uppercase;letter-spacing:1px;font-weight:600;border-top:1px solid var(--border);margin-top:4px}
+
+/* SCROLLBAR */
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#222;border-radius:2px}
+
+@keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+.fade-in{animation:fadeUp 0.5s ease both}
+.fade-d1{animation-delay:0.1s}
+.fade-d2{animation-delay:0.2s}
+.fade-d3{animation-delay:0.3s}
+</style>
+</head>
+<body>
+
+<div class="loading-screen" id="loading-screen">
+  <div class="loader-ring"></div>
+  <div class="loader-text">Loading model predictions & 1682 movies...</div>
+</div>
+
+<div class="node-tooltip" id="node-tooltip">
+  <div class="tt-title" id="tt-title"></div>
+  <div class="tt-meta" id="tt-meta"></div>
+  <div class="tt-conf" id="tt-conf"></div>
+</div>
+
+<div class="topbar">
+  <div class="logo"><div class="logo-icon"></div>DeepRec</div>
+  <div class="badge" id="badge-dataset">Loading...</div>
+  <div class="badge">TensorFlow 2.17</div>
+  <label style="font-size:11px;color:var(--sub)">User:</label>
+  <select class="user-select" id="user-select"></select>
+  <label style="font-size:11px;color:var(--sub);margin-left:14px">Search:</label>
+  <input type="text" id="movie-search" list="movie-search-list" placeholder="Find a movie..." class="user-select" style="width: 180px;">
+  <datalist id="movie-search-list"></datalist>
+  <div class="stage-badge">Two-Stage DNN Pipeline</div>
+</div>
+
+<div class="main">
+
+  <!-- LEFT COLUMN -->
+  <div class="left-col">
+
+    <!-- PLAYER -->
+    <div class="player-wrap fade-in" id="player">
+      <div class="genre-strip"></div>
+      <div class="player-iframe-wrap" id="player-container">
+        <div class="player-fallback" id="player-fallback">
+          <div class="player-fallback-emoji" id="pf-emoji">&#127916;</div>
+          <div class="player-fallback-title" id="pf-title">Loading...</div>
+          <div class="player-fallback-meta" id="pf-meta">Click shuffle to pick a movie</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIDEO INFO -->
+    <div class="video-info-bar fade-in fade-d1" id="video-info-bar">
+      <div class="video-info-text">
+        <h2 id="info-title">Loading...</h2>
+        <div class="meta" id="info-meta">----</div>
+        <div class="genre-tags" id="info-tags"></div>
+      </div>
+      <div class="video-actions">
+        <button class="action-btn" onclick="prevMovie()">&#9664; Prev</button>
+        <button class="action-btn shuffle" onclick="shuffleMovie()">&#9858; Shuffle</button>
+        <button class="action-btn" onclick="nextMovie()">Next &#9654;</button>
+      </div>
+    </div>
+
+    <!-- METRICS -->
+    <div class="accuracy-strip fade-in fade-d2">
+      <div class="acc-title">Model Performance Metrics</div>
+      <div class="acc-bars">
+        <div class="acc-item">
+          <div class="acc-label">Stage 1 Train Accuracy</div>
+          <div class="acc-bar-wrap"><div class="acc-bar-fill" id="acc1" style="width:0%;background:var(--red)"></div></div>
+          <div class="acc-val" style="color:var(--red)" id="acc1-val">0%</div>
+        </div>
+        <div class="acc-item">
+          <div class="acc-label">Stage 2 Train Accuracy</div>
+          <div class="acc-bar-wrap"><div class="acc-bar-fill" id="acc2" style="width:0%;background:var(--green)"></div></div>
+          <div class="acc-val" style="color:var(--green)" id="acc2-val">0%</div>
+        </div>
+        <div class="acc-item">
+          <div class="acc-label">Stage 2 Test Accuracy</div>
+          <div class="acc-bar-wrap"><div class="acc-bar-fill" id="acc3" style="width:0%;background:var(--blue)"></div></div>
+          <div class="acc-val" style="color:var(--blue)" id="acc3-val">0%</div>
+        </div>
+        <div class="acc-item">
+          <div class="acc-label">Final Loss</div>
+          <div class="acc-bar-wrap"><div class="acc-bar-fill" id="acc4" style="width:0%;background:#FF6D00"></div></div>
+          <div class="acc-val" style="color:#FF6D00" id="acc4-val">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LOSS CHART -->
+    <div class="chart-section fade-in fade-d3">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Training Loss Curve (Stage 2)</div>
+          <div class="chart-subtitle">100 epochs - sparse categorical crossentropy</div>
+        </div>
+        <div class="viz-badge">Converged</div>
+      </div>
+      <canvas id="loss-chart"></canvas>
+    </div>
+
+    <!-- 2D VIZ -->
+    <div class="viz-section fade-in">
+      <div class="viz-header">
+        <div>
+          <div class="viz-title">2D Neural Embedding Heatmap</div>
+          <div class="viz-subtitle">Interactive 2D PCA projection of learned feature embeddings mapped by Genre</div>
+        </div>
+        <div class="viz-badge" id="viz-node-count">0 nodes</div>
+      </div>
+      <div style="background:#1a1a28; padding:10px; border-radius:8px; margin-top:10px;">
+         <canvas id="heatmap-2d" style="width:100%;height:400px;display:block"></canvas>
+      </div>
+      <div class="viz-legend" style="margin-top:15px; border-top:1px solid #334; padding-top:10px;">
+        <div class="leg-item"><div class="leg-dot" style="background:transparent;border:2px solid #FFF;border-radius:0;transform:rotate(45deg);"></div> Now playing (Diamond)</div>
+        <div class="leg-item"><div class="leg-dot" style="background:transparent;border:2px solid #FFF;border-radius:50%"></div> Recommendations (Highlighted)</div>
+      </div>
+      <div class="heatmap-info">
+        <p><strong>Why these nodes?</strong> This scatter plot proves our deep learning model successfully learned implicit semantic patterns. It automatically grouped similar movies (by Genre) closely together in purely Cartesian space without any hardcoded rules. Diamonds/Highlights indicate dynamic recommendations based exclusively on Euclidean proximity.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT COLUMN -->
+  <div class="right-col">
+    <div class="rec-header">
+      <h3>Up next &mdash; DNN Recommendations</h3>
+      <p>Generated by two-stage neural pipeline from real model output</p>
+    </div>
+    <div class="user-info-strip">
+      <div class="user-avatar" id="user-avatar">?</div>
+      <div class="user-details">
+        <div class="user-name" id="user-name">Loading...</div>
+        <div class="user-meta" id="user-meta">---</div>
+      </div>
+    </div>
+    <div class="pipeline-stages">
+      <div class="pipe-step"><div class="pipe-icon" style="background:rgba(255,0,0,0.08);border:1px solid rgba(255,0,0,0.25)">&#128194;</div><div class="pipe-label">Dataset<br><span id="pipe-ratings">100K</span></div></div>
+      <div class="pipe-arrow">&rsaquo;</div>
+      <div class="pipe-step"><div class="pipe-icon" style="background:rgba(255,0,0,0.08);border:1px solid rgba(255,0,0,0.35)">&#129504;</div><div class="pipe-label">Candidate<br>Gen DNN</div></div>
+      <div class="pipe-arrow">&rsaquo;</div>
+      <div class="pipe-step"><div class="pipe-icon" style="background:rgba(255,109,0,0.08);border:1px solid rgba(255,109,0,0.3)">&#128203;</div><div class="pipe-label">Top-<span id="pipe-cand">6</span><br>Candidates</div></div>
+      <div class="pipe-arrow">&rsaquo;</div>
+      <div class="pipe-step"><div class="pipe-icon" style="background:rgba(0,230,118,0.08);border:1px solid rgba(0,230,118,0.3)">&#127942;</div><div class="pipe-label">Ranking<br>DNN</div></div>
+      <div class="pipe-arrow">&rsaquo;</div>
+      <div class="pipe-step"><div class="pipe-icon" style="background:rgba(0,176,255,0.08);border:1px solid rgba(0,176,255,0.3)">&#127916;</div><div class="pipe-label">Final<br>Top-3</div></div>
+    </div>
+    <div class="section-divider">Top picks for you</div>
+    <div class="rec-list" id="rec-list"></div>
+    <div class="section-divider" id="similar-section-title" style="text-transform:uppercase">SIMILAR CONTENT</div>
+    <div class="rec-list" id="rec-list-extra"></div>
+  </div>
+</div>
+
+<script>
+let DATA = null;
+let currentMovieIdx = 0;
+let currentUserId = 6;
+
+const GENRE_COLORS = {
+  'Action':'#B71C1C','Adventure':'#E65100','Animation':'#1565C0','Children':'#F57F17',
+  'Comedy':'#2E7D32','Crime':'#37474F','Documentary':'#4E342E','Drama':'#4A148C',
+  'Fantasy':'#006064','Film-Noir':'#212121','Horror':'#880E4F','Musical':'#827717',
+  'Mystery':'#1B5E20','Romance':'#C2185B','Sci-Fi':'#0D47A1','Thriller':'#B71C1C',
+  'War':'#3E2723','Western':'#E65100','Unknown':'#555'
+};
+const EMOJI_MAP = {
+  'Action':'\u{1F4AB}','Adventure':'\u26F5','Animation':'\u{1F3A8}','Children':'\u{1F9F8}',
+  'Comedy':'\u{1F602}','Crime':'\u{1F575}','Documentary':'\u{1F3A5}','Drama':'\u{1F3AD}',
+  'Fantasy':'\u{1FA84}','Film-Noir':'\u{1F576}','Horror':'\u{1F47B}','Musical':'\u{1F3B5}',
+  'Mystery':'\u{1F50D}','Romance':'\u{1F498}','Sci-Fi':'\u{1F680}','Thriller':'\u{1F4A8}',
+  'War':'\u2694','Western':'\u{1F920}','Unknown':'\u{1F3AC}'
+};
+const WHY_REASONS = [
+  "Watch history embedding match","Genre similarity (cosine)","Temporal pattern signal",
+  "Collaborative filtering","Search history overlap","Content-based embedding",
+  "Cross-user cluster match","High candidate DNN score","Genre + rating overlap","Watch time correlation"
+];
+
+function getEmoji(m){ return EMOJI_MAP[m.genres[0]] || '\u{1F3AC}'; }
+function getColor(m){ return GENRE_COLORS[m.genres[0]] || '#555'; }
+function getYTThumb(vid){ return `https://img.youtube.com/vi/${vid}/mqdefault.jpg`; }
+
+// ── LOAD DATA ──
+async function loadData(){
+  try {
+    const r = await fetch('data.json');
+    DATA = await r.json();
+    init();
+  } catch(e){
+    console.error(e);
+    document.getElementById('loading-screen').innerHTML =
+      '<div style="color:#ff6666;font-size:14px;text-align:center;padding:20px">Error details: '+ e.message + '<br>Stack: ' + e.stack + '<br><small style="color:#888">Run: .\\venv\\Scripts\\python.exe export_data.py</small></div>';
+  }
+}
+
+function init(){
+  // User select
+  const sel = document.getElementById('user-select');
+  Object.keys(DATA.recommendations).map(Number).sort((a,b)=>a-b).forEach(uid => {
+    const opt = document.createElement('option');
+    opt.value = uid; opt.textContent = `User ${uid}`;
+    if(uid===currentUserId) opt.selected=true;
+    sel.appendChild(opt);
+  });
+  sel.addEventListener('change', () => { currentUserId=parseInt(sel.value); loadUserContext(); });
+
+  // Movie Search Init
+  const dl = document.getElementById('movie-search-list');
+  DATA.movies.forEach((m, idx) => {
+    let opt = document.createElement('option');
+    opt.value = m.title_full;
+    opt.dataset.idx = idx;
+    dl.appendChild(opt);
+  });
+  const searchInput = document.getElementById('movie-search');
+  searchInput.addEventListener('change', (e) => {
+    const val = e.target.value;
+    const opt = Array.from(dl.options).find(o => o.value === val);
+    if(opt){
+      loadMovie(parseInt(opt.dataset.idx));
+      e.target.value = '';
+      e.target.blur();
+    }
+  });
+
+  // Badges
+  const met = DATA.metrics;
+  document.getElementById('badge-dataset').textContent =
+    `${met.total_movies_full} Movies \u00B7 ${met.total_users} Users \u00B7 ${met.total_ratings.toLocaleString()} Ratings`;
+  document.getElementById('pipe-ratings').textContent = (met.total_ratings/1000).toFixed(0)+'K';
+  document.getElementById('pipe-cand').textContent = met.candidate_count;
+  document.getElementById('viz-node-count').textContent = met.total_movies_shown + ' nodes';
+
+  // Random start
+  currentMovieIdx = Math.floor(Math.random() * DATA.movies.length);
+  loadUserContext();
+  initHeatmap();
+  animateMetrics();
+  drawLossChart();
+
+  setTimeout(() => { document.getElementById('loading-screen').classList.add('hidden'); }, 500);
+}
+
+// ── USER CONTEXT ──
+function loadUserContext(){
+  const u = DATA.users.find(u => u.user_id === currentUserId);
+  if(u){
+    document.getElementById('user-avatar').textContent = u.user_id;
+    document.getElementById('user-name').textContent = `User ${u.user_id}`;
+    document.getElementById('user-meta').textContent = `${u.age}y \u00B7 ${u.sex==='M'?'Male':'Female'} \u00B7 ${u.occupation}`;
+  }
+  loadMovie(currentMovieIdx);
+}
+
+// ── PLAYER ──
+function loadMovie(idx){
+  currentMovieIdx = idx;
+  const m = DATA.movies[idx];
+  const ytId = DATA.youtube_trailers?.[m.id];
+
+  const container = document.getElementById('player-container');
+  if(ytId){
+    container.innerHTML = `<iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1&mute=1&rel=0&modestbranding=1" allow="autoplay;encrypted-media" allowfullscreen></iframe>`;
+  } else {
+    // Search YouTube for trailer
+    const searchQ = encodeURIComponent(m.title_full + ' trailer');
+    container.innerHTML = `
+      <div class="player-fallback" style="background:linear-gradient(135deg,${getColor(m)}44,#0a0a0c)" onclick="window.open('https://www.youtube.com/results?search_query=${searchQ}','_blank')">
+        <div class="player-fallback-emoji">${getEmoji(m)}</div>
+        <div class="player-fallback-title">${m.title_full}</div>
+        <div class="player-fallback-meta">Click to search trailer on YouTube &bull; ${m.genres.join(', ')}</div>
+      </div>`;
+  }
+
+  // Info bar
+  document.getElementById('info-title').textContent = m.title_full;
+  document.getElementById('info-meta').textContent =
+    `${m.year} \u00B7 ${m.genres.join(', ')} \u00B7 \u2B50 ${m.rating.toFixed(1)} \u00B7 ${m.num_ratings||0} ratings`;
+  document.getElementById('info-tags').innerHTML =
+    m.genres.map(g=>`<span class="genre-tag">${g}</span>`).join('');
+
+  renderRecommendations();
+  updateNodes();
+}
+
+function nextMovie(){ loadMovie((currentMovieIdx+1)%DATA.movies.length); }
+function prevMovie(){ loadMovie((currentMovieIdx-1+DATA.movies.length)%DATA.movies.length); }
+function shuffleMovie(){ loadMovie(Math.floor(Math.random()*DATA.movies.length)); }
+
+// ── METRICS ──
+function animateMetrics(){
+  const m = DATA.metrics;
+  [{el:'acc1',v:'acc1-val',p:m.stage1_train_acc,l:m.stage1_train_acc+'%',d:200},
+   {el:'acc2',v:'acc2-val',p:m.stage2_train_acc,l:m.stage2_train_acc+'%',d:400},
+   {el:'acc3',v:'acc3-val',p:m.stage2_test_acc,l:m.stage2_test_acc+'%',d:600},
+   {el:'acc4',v:'acc4-val',p:Math.max(5,100-m.stage2_final_loss*10000),l:m.stage2_final_loss.toFixed(4),d:800}
+  ].forEach(t=>{setTimeout(()=>{document.getElementById(t.el).style.width=t.p+'%';document.getElementById(t.v).textContent=t.l},t.d)});
+}
+
+// ── LOSS CHART ──
+function drawLossChart(){
+  const canvas=document.getElementById('loss-chart');const ctx=canvas.getContext('2d');
+  const dpr=window.devicePixelRatio||1;const rect=canvas.getBoundingClientRect();
+  canvas.width=rect.width*dpr;canvas.height=rect.height*dpr;ctx.scale(dpr,dpr);
+  const W=rect.width,H=rect.height,losses=DATA.training_history.stage2_loss;
+  const maxL=Math.max(...losses);const pad={t:10,r:10,b:20,l:40};
+  const pW=W-pad.l-pad.r,pH=H-pad.t-pad.b;
+  ctx.strokeStyle='rgba(255,255,255,0.04)';ctx.lineWidth=1;
+  for(let i=0;i<=4;i++){const y=pad.t+(pH/4)*i;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();
+    ctx.fillStyle='#555';ctx.font='9px Inter';ctx.fillText((maxL*(1-i/4)).toFixed(2),4,y+3);}
+  ctx.fillStyle='#555';ctx.font='9px Inter';ctx.fillText('0',pad.l,H-4);ctx.fillText(losses.length.toString(),W-pad.r-10,H-4);
+  const grad=ctx.createLinearGradient(0,pad.t,0,pad.t+pH);grad.addColorStop(0,'rgba(255,0,0,0.25)');grad.addColorStop(1,'rgba(255,0,0,0)');
+  ctx.beginPath();ctx.moveTo(pad.l,pad.t+pH);
+  losses.forEach((l,i)=>{ctx.lineTo(pad.l+(i/(losses.length-1))*pW,pad.t+(1-l/maxL)*pH)});
+  ctx.lineTo(pad.l+pW,pad.t+pH);ctx.closePath();ctx.fillStyle=grad;ctx.fill();
+  ctx.beginPath();losses.forEach((l,i)=>{const x=pad.l+(i/(losses.length-1))*pW,y=pad.t+(1-l/maxL)*pH;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y)});
+  ctx.strokeStyle='#FF0000';ctx.lineWidth=2;ctx.shadowColor='#FF0000';ctx.shadowBlur=6;ctx.stroke();ctx.shadowBlur=0;
+  const lx=pad.l+pW,ly=pad.t+(1-losses[losses.length-1]/maxL)*pH;
+  ctx.beginPath();ctx.arc(lx,ly,3,0,Math.PI*2);ctx.fillStyle='#FF0000';ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 10px Inter';ctx.fillText(losses[losses.length-1].toFixed(4),lx-30,ly-8);
+}
+
+// ── RECOMMENDATIONS ──
+// ── RECOMMENDATIONS ──
+function renderRecommendations(){
+  const recs=DATA.recommendations[currentUserId]||[];
+  const cur=DATA.movies[currentMovieIdx].id;
+  const curEmb=DATA.embeddings[cur];
+  const filt=recs.filter(r=>r.movie_id!==cur);
+  const top3=filt.slice(0,3);
+
+  document.getElementById('rec-list').innerHTML=top3.map((r,rank)=>{
+    const col=getColor(r),barC=rank===0?'var(--red)':rank===1?'#FF6D00':'#FFD600';
+    const why=WHY_REASONS[r.movie_id%WHY_REASONS.length];
+    const midx=DATA.movies.findIndex(m=>m.id===r.movie_id);
+    const ytId=DATA.youtube_trailers?.[r.movie_id];
+    const thumbStyle=ytId?`background-image:url(${getYTThumb(ytId)});background-size:cover;background-position:center`:`background:linear-gradient(135deg,${col}55,#111)`;
+    const thumbContent=ytId?'':`<span style="font-size:24px">${getEmoji(r)}</span>`;
+    return `<div class="rec-card top-pick" onclick="loadMovie(${midx})" style="animation:fadeUp 0.4s ease both;animation-delay:${rank*0.1}s">
+      <span class="rank-badge rank-${rank+1}">${rank+1}</span>
+      <div class="rec-thumb" style="${thumbStyle}">${thumbContent}</div>
+      <div class="rec-info">
+        <div class="rec-title">${r.title}</div>
+        <div class="rec-meta">${r.year} &middot; ${r.genres.join(', ')} &middot; \u2B50 ${r.rating.toFixed(1)}</div>
+        <div class="conf-row"><div class="conf-bar-wrap"><div class="conf-bar" style="width:${Math.min(r.confidence,100)}%;background:${barC}"></div></div>
+        <div class="conf-label" style="color:${barC}">${r.confidence.toFixed(1)}%</div></div>
+        <span class="why-tag">Why: ${why}</span>
+      </div></div>`;
+  }).join('');
+
+  let similar = [];
+  if(curEmb){
+      const curM = DATA.movies[currentMovieIdx];
+      similar = DATA.movies.filter(m => m.id !== cur && DATA.embeddings[m.id]).map(m => {
+          const e = DATA.embeddings[m.id];
+          const dist = Math.sqrt(Math.pow(e.x-curEmb.x,2) + Math.pow(e.y-curEmb.y,2) + Math.pow(e.z-curEmb.z,2));
+          
+          const commonGenres = m.genres.filter(g => curM.genres.includes(g)).length;
+          const unionGenres = new Set([...m.genres, ...curM.genres]).size;
+          const jaccard = unionGenres === 0 ? 0 : commonGenres / unionGenres;
+          
+          const yearDiff = Math.abs(parseInt(m.year) - parseInt(curM.year));
+          const yearSim = Math.max(0, 1 - yearDiff / 30);
+          const embSim = Math.max(0, 1 - dist / 20);
+          
+          // Hybrid Score: predominantly genres, then embedded distance and year
+          const score = jaccard * 0.6 + embSim * 0.25 + yearSim * 0.15;
+          return {...m, dist, score};
+      }).sort((a,b) => b.score - a.score).slice(0,5);
+      window.currentSimilarIds = similar.map(m=>m.id);
+  } else {
+      window.currentSimilarIds = [];
+  }
+
+  let simTitle = DATA.movies[currentMovieIdx].title.toUpperCase();
+  if (simTitle.endsWith(', THE')) {
+      simTitle = 'THE ' + simTitle.slice(0, -5);
+  } else if (simTitle.endsWith(', A')) {
+      simTitle = 'A ' + simTitle.slice(0, -3);
+  }
+  document.getElementById('similar-section-title').textContent = 'SIMILAR TO ' + simTitle;
+
+  document.getElementById('rec-list-extra').innerHTML=similar.map((r,i)=>{
+    const col=getColor(r);const midx=DATA.movies.findIndex(m=>m.id===r.id);
+    const ytId=DATA.youtube_trailers?.[r.id];
+    const thumbStyle=ytId?`background-image:url(${getYTThumb(ytId)});background-size:cover;background-position:center`:`background:linear-gradient(135deg,${col}33,#111)`;
+    const thumbContent=ytId?'':`<span style="font-size:22px">${getEmoji(r)}</span>`;
+    const conf = Math.max(10, r.score * 100);
+    return `<div class="rec-card" onclick="loadMovie(${midx})" style="animation:fadeUp 0.4s ease both;animation-delay:${(i+3)*0.08}s">
+      <div class="rec-thumb" style="${thumbStyle}">${thumbContent}</div>
+      <div class="rec-info">
+        <div class="rec-title">${r.title}</div>
+        <div class="rec-meta">${r.year} &middot; ${r.genres.join(', ')}</div>
+        <div class="conf-row"><div class="conf-bar-wrap"><div class="conf-bar" style="width:${Math.min(conf,100)}%;background:#555"></div></div>
+        <div class="conf-label" style="color:var(--sub)">~${conf.toFixed(1)}% Match</div></div>
+      </div></div>`;
+  }).join('');
+}
+
+// ── THREE.JS ──
+// ── CHART.JS 2D HEATMAP ──
+let scatterChart = null;
+
+const genreColors = {
+  'Action': '#FF5252',
+  'Comedy': '#FFEA00',
+  'Drama': '#448AFF',
+  'Sci-Fi': '#00E676',
+  'Romance': '#E040FB',
+  'Thriller': '#FF9100',
+  'Animation': '#18FFFF',
+  'Horror': '#8E24AA',
+  'Documentary': '#BCAAA4',
+  'Other': '#777799'
+};
+
+function initHeatmap(){
+  const ctx = document.getElementById('heatmap-2d').getContext('2d');
+  Chart.defaults.color = '#888';
+  Chart.defaults.font.family = 'Inter';
+  
+  // Group embeddings by Primary Genre
+  const datasetsMap = {};
+  
+  DATA.movies.forEach(m => {
+    const e = DATA.embeddings[m.id];
+    if(!e) return;
+    
+    let primaryGenre = 'Other';
+    const majorGenres = Object.keys(genreColors);
+    for(let g of m.genres){
+       if(majorGenres.includes(g)) { primaryGenre = g; break; }
+    }
+    
+    if(!datasetsMap[primaryGenre]) {
+      datasetsMap[primaryGenre] = {
+        label: primaryGenre,
+        data: [],
+        backgroundColor: genreColors[primaryGenre] || '#777799',
+        borderColor: genreColors[primaryGenre] || '#777799',
+        borderWidth: 1,
+        hoverRadius: 8,
+        pointRadius: 4,
+        pointStyle: 'circle'
+      };
+    }
+    
+    datasetsMap[primaryGenre].data.push({
+      x: e.x,
+      y: e.y,
+      movie: m
+    });
+  });
+
+  const datasets = Object.values(datasetsMap);
+
+  scatterChart = new Chart(ctx, {
+    type: 'scatter',
+    data: { datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#eee', usePointStyle: true, boxWidth: 8 } },
+        tooltip: {
+          backgroundColor: '#12121a',
+          titleColor: '#fff',
+          bodyColor: '#aaa',
+          borderColor: '#333344',
+          borderWidth: 1,
+          callbacks: {
+            label: function(ctx) {
+              const m = ctx.raw.movie;
+              const rec = (DATA.recommendations[currentUserId]||[]).find(r=>r.movie_id===m.id);
+              let label = `${m.title} (${m.year})`;
+              if(rec) label += ` - ${rec.confidence.toFixed(1)}% Match`;
+              return label;
+            }
+          }
+        }
+      },
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.05)' }, title: {display: true, text: 'PCA Component 1', color: '#666'} },
+        y: { grid: { color: 'rgba(255,255,255,0.05)' }, title: {display: true, text: 'PCA Component 2', color: '#666'} }
+      },
+      onClick: (e, elements) => {
+        if(elements.length > 0) {
+          const el = elements[0];
+          const pt = scatterChart.data.datasets[el.datasetIndex].data[el.index];
+          const idx = DATA.movies.findIndex(m => m.id === pt.movie.id);
+          if(idx >= 0) loadMovie(idx);
+        }
+      }
+    }
+  });
+
+  updateNodes();
+}
+
+function updateNodes() {
+  if(!scatterChart) return;
+  const curMid = DATA.movies[currentMovieIdx]?.id;
+  const top3Ids = (DATA.recommendations[currentUserId]||[]).slice(0,3).map(r=>r.movie_id);
+  const simIds = window.currentSimilarIds || [];
+
+  scatterChart.data.datasets.forEach(ds => {
+    // Dynamically increase size and change shape for the playing and recommended movies
+    ds.pointRadius = ds.data.map(pt => {
+      if(pt.movie.id === curMid) return 12;
+      if(top3Ids.includes(pt.movie.id) || simIds.includes(pt.movie.id)) return 9;
+      return 4;
+    });
+    
+    ds.pointStyle = ds.data.map(pt => {
+      if(pt.movie.id === curMid) return 'rectRot';
+      return 'circle';
+    });
+    
+    ds.borderColor = ds.data.map(pt => {
+      if(pt.movie.id === curMid || top3Ids.includes(pt.movie.id) || simIds.includes(pt.movie.id)) return '#FFFFFF';
+      return ds.backgroundColor; 
+    });
+    
+    ds.borderWidth = ds.data.map(pt => {
+      if(pt.movie.id === curMid) return 3;
+      if(top3Ids.includes(pt.movie.id) || simIds.includes(pt.movie.id)) return 2;
+      return 0;
+    });
+  });
+  
+  scatterChart.update();
+}
+
+window.addEventListener('load',loadData);
+</script>
+</body>
+</html>

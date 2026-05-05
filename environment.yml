@@ -1,0 +1,15 @@
+name: youtube-rec
+channels:
+  - defaults
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - numpy=1.26.4
+  - pandas=2.2.2
+  - matplotlib=3.9.1
+  - scikit-learn=1.5.1
+  - jupyter=1.0.0
+  - pip:
+    - tensorflow==2.17.0
+    - tf-keras==2.17.0
